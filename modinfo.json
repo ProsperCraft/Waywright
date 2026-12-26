@@ -1,0 +1,11 @@
+{
+  "type": "code",
+  "modid": "waywright",
+  "name": "Waywright - NPC Pathfinding Library",
+  "authors": ["ProsperCraft"],
+  "version": "0.3.3",
+  "side": "Server",
+  "requiredOnClient": false,
+  "description": "Server-only library that gives NPCs from any mod better pathfinding: exact step heights, stairs and path roads, doors, gates and trapdoors, ladders, low stairways, and recovery when blocked.",
+  "dependencies": { "game": "1.22.0", "survival": "" }
+}

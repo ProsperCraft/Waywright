@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings><DebugType>embedded</DebugType>
+    <AssemblyName>WwLab</AssemblyName>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(VINTAGE_STORY)/VintagestoryAPI.dll" Private="false" />
+    <Reference Include="$(VINTAGE_STORY)/VintagestoryLib.dll" Private="false" />
+    <Reference Include="$(VINTAGE_STORY)/Mods/VSEssentials.dll" Private="false" />
+    <Reference Include="$(VINTAGE_STORY)/Mods/VSSurvivalMod.dll" Private="false" />
+    <Reference Include="$(VINTAGE_STORY)/Lib/Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="Waywright"><HintPath>../bin/Release/net10.0/Waywright.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

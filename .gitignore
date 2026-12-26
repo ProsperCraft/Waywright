@@ -1,0 +1,9 @@
+bin/
+obj/
+dist/
+*.dll
+*.pdb
+*.zip
+*.user
+.vs/
+.idea/

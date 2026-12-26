@@ -1,0 +1,15 @@
+{
+  code: "stranger", class: "EntityAgent", canClimb: true, tags: ["humanoid"], weight: 80,
+  hitboxSize: { x: 0.6, y: 1.75 }, deadHitboxSize: { x: 0.75, y: 0.5 },
+  client: { renderer: "Shape", shape: { base: "game:entity/humanoid/villager-male" }, behaviors: [ { code: "controlledphysics", stepHeight: 1.01 }, { code: "interpolateposition" } ], animations: [] },
+  server: {
+    attributes: { pathfinder: { minTurnAnglePerSec: 720, maxTurnAnglePerSec: 1440 } },
+    behaviors: [
+      { code: "repulseagents" },
+      { code: "controlledphysics", stepHeight: 1.01 },
+      { code: "taskai", aiCreatureType: "Humanoid", aitasks: [] }
+    ],
+    spawnconditions: null
+  },
+  sounds: {}
+}

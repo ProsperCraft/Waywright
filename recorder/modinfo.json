@@ -1,0 +1,11 @@
+{
+  "type": "code",
+  "modid": "waywrightrecorder",
+  "name": "Waywright Recorder",
+  "version": "0.1.0",
+  "side": "Server",
+  "requiredOnClient": false,
+  "authors": ["ProsperCraft"],
+  "description": "Compares how people walk with the routes Waywright finds, and writes down where they differ. Stores no names.",
+  "dependencies": { "game": "1.22.0", "waywright": "0.3.2" }
+}

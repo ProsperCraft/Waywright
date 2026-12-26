@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>WaywrightRecorder</AssemblyName>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Recorder.cs" />
+    <Reference Include="Waywright"><HintPath>../bin/Release/net10.0/Waywright.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="$(VINTAGE_STORY)/VintagestoryAPI.dll" Private="false" />
+    <Reference Include="$(VINTAGE_STORY)/VintagestoryLib.dll" Private="false" />
+    <Reference Include="$(VINTAGE_STORY)/Lib/0Harmony.dll" Private="false" />
+    <Reference Include="$(VINTAGE_STORY)/Lib/Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="$(VINTAGE_STORY)/Mods/VSEssentials.dll" Private="false" />
+    <Reference Include="$(VINTAGE_STORY)/Mods/VSSurvivalMod.dll" Private="false" />
+  </ItemGroup>
+</Project>
