@@ -29,7 +29,7 @@ public class RecorderSystem : ModSystem
 
     ICoreServerAPI api; WaywrightSystem ways; RecorderConfig cfg; DateTime stop; StreamWriter file; readonly Dictionary<string, Walker> walkers = new(); long listener; int written, stretches, differ; readonly Random rnd = new();
     static readonly NavAgent Npc = new() { HalfWidth = .3, Height = 1.75, Step = 1.01, MaxFall = 3, Duck = .3 };
-    static readonly NavAgent Person = new() { HalfWidth = .3, Height = 1.85, Step = .6, Jump = 1.1, MaxFall = 3.5, Leap = 2, Duck = .36, DucksNarrow = false };
+    static readonly NavAgent Person = new() { HalfWidth = .3, Height = 1.85, Step = .6, Jump = 1.2, MaxFall = 3.5, Leap = 2, Duck = .36, DucksNarrow = false };
 
     public override bool ShouldLoad(EnumAppSide side) => side == EnumAppSide.Server;
     public override double ExecuteOrder() => 1;
