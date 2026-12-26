@@ -4,14 +4,20 @@ using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Config;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
+using Vintagestory.GameContent;
 using Waywright;
 
 namespace WaywrightRecorder;
 
 public class RecorderConfig
 {
-    /// <summary>Nothing is recorded after this moment (server time). Empty: never record.</summary>
+    public bool Enabled = true;
+    /// <summary>Nothing is recorded after this moment (server time). Empty: no end.</summary>
     public string StopAt = "";
+    /// <summary>One file a day. Older files are deleted, and a day's file stops growing at the limit.</summary>
+    public int KeepDays = 14, MegabytesPerDay = 20;
+    /// <summary>Also record how the NPCs that use Waywright really walk.</summary>
+    public bool Npcs = true;
     /// <summary>Also watch companions. For testing.</summary>
     public bool Companions = false;
 }
@@ -19,6 +25,7 @@ public class RecorderConfig
 /// <summary>
 /// Where a person walked, there is a way. After every stretch on foot this asks Waywright for the same trip, for an NPC body
 /// and for a player body. Only disagreements are written down in full: the piece of ground where they part, with its blocks.
+/// NPCs are followed as well: how far they walked, how long they stood still on the way, and why a walk ended early.
 /// People are a random number that changes every time they join. Nothing is changed in the world.
 /// </summary>
 public class RecorderSystem : ModSystem
@@ -27,7 +34,7 @@ public class RecorderSystem : ModSystem
     sealed class Walker { public int Id; public readonly List<Step> Trail = new(); public double Way; public Check Busy; public long LastMove; }
     sealed class Check { public string Body; public NavAgent Agent; public List<Step> Trail; public double Way; public NavJob Job; public List<(List<Step> part, double way, NavJob job)> Parts; public Check Then; public int Id; }
 
-    ICoreServerAPI api; WaywrightSystem ways; RecorderConfig cfg; DateTime stop; StreamWriter file; readonly Dictionary<string, Walker> walkers = new(); long listener; int written, stretches, differ; readonly Random rnd = new();
+    ICoreServerAPI api; WaywrightSystem ways; RecorderConfig cfg; DateTime stop; StreamWriter file; readonly Dictionary<string, Walker> walkers = new(); long listener, written; int stretches, differ; readonly Random rnd = new();
     static readonly NavAgent Npc = new() { HalfWidth = .3, Height = 1.75, Step = 1.01, MaxFall = 3, Duck = .3 };
     static readonly NavAgent Person = new() { HalfWidth = .3, Height = 1.85, Step = .6, Jump = 1.2, MaxFall = 3.5, Leap = 2, Duck = .36, DucksNarrow = false };
 
@@ -38,28 +45,80 @@ public class RecorderSystem : ModSystem
     {
         api = sapi; ways = api.ModLoader.GetModSystem<WaywrightSystem>();
         cfg = api.LoadModConfig<RecorderConfig>("waywright-recorder.json"); if (cfg == null) api.StoreModConfig(cfg = new(), "waywright-recorder.json");
-        if (!DateTime.TryParse(cfg.StopAt, out stop) || stop <= DateTime.Now) { api.Logger.Notification("[recorder] not recording"); return; }
-        string dir = Path.Combine(GamePaths.DataPath, "ModData", "waywright-recorder"); Directory.CreateDirectory(dir);
-        file = new StreamWriter(Path.Combine(dir, $"walks-{DateTime.Now:yyyyMMdd-HHmmss}.jsonl")) { AutoFlush = true };
+        stop = DateTime.MaxValue; bool readable = string.IsNullOrWhiteSpace(cfg.StopAt) || DateTime.TryParse(cfg.StopAt, out stop);
+        if (!cfg.Enabled || !readable || stop <= DateTime.Now) { api.Logger.Notification("[recorder] not recording"); return; }
+        Open();
+        if (cfg.Npcs) npcListener = api.Event.RegisterGameTickListener(_ => { try { WatchNpcs(); } catch (Exception e) { api.Logger.Error("[recorder] stopped watching NPCs: {0}", e); StopNpcs(); } }, 500);
         listener = api.Event.RegisterGameTickListener(_ => { try { Tick(); } catch (Exception e) { api.Logger.Error("[recorder] stopped: {0}", e); Stop(); } }, 100);
         // Someone who digs or builds makes a way of their own.
         api.Event.DidBreakBlock += (p, _, _) => Forget(p); api.Event.DidPlaceBlock += (p, _, _, _) => Forget(p); api.Event.PlayerDisconnect += Leave;
-        api.Logger.Notification("[recorder] recording until {0}", stop);
+        api.Logger.Notification("[recorder] recording {0}", stop == DateTime.MaxValue ? "without an end date" : "until " + stop);
+    }
+
+    DateTime day; long npcListener;
+    void Open()
+    {
+        file?.Dispose(); file = null; day = DateTime.Today; seen.Clear();
+        string dir = Path.Combine(GamePaths.DataPath, "ModData", "waywright-recorder"); Directory.CreateDirectory(dir);
+        foreach (var old in Directory.GetFiles(dir, "walks-*.jsonl")) if (File.GetLastWriteTime(old) < DateTime.Now.AddDays(-Math.Max(1, cfg.KeepDays))) try { File.Delete(old); } catch (IOException) { }
+        string name = Path.Combine(dir, $"walks-{day:yyyyMMdd}.jsonl"); written = File.Exists(name) ? new FileInfo(name).Length : 0;
+        file = new StreamWriter(name, true) { AutoFlush = true };
+    }
+
+    sealed class Npc_ { public SmartTraverser Way; public EntityAgent Body; public List<Step> Trail; public double Walked, Still, Waiting, Run; public long Began, Last; }
+    readonly Dictionary<long, Npc_> npcs = new(); readonly HashSet<string> seen = new(); long looked;
+    void StopNpcs() { if (npcListener != 0) api.Event.UnregisterGameTickListener(npcListener); npcListener = 0; npcs.Clear(); }
+
+    void WatchNpcs()
+    {
+        if (file == null) return;
+        long now = api.World.ElapsedMilliseconds;
+        if (looked == 0 || now - looked > 5000)
+        {
+            looked = now;
+            foreach (var e in api.World.LoadedEntities.Values) if (e is EntityAgent a && e is not EntityPlayer && !npcs.ContainsKey(e.EntityId) && e.GetBehavior<EntityBehaviorTaskAI>()?.PathTraverser is SmartTraverser t) npcs[e.EntityId] = new Npc_ { Way = t, Body = a };
+            foreach (var id in npcs.Keys.Where(id => !api.World.LoadedEntities.ContainsKey(id)).ToList()) npcs.Remove(id);
+        }
+        foreach (var n in npcs.Values)
+        {
+            if (!n.Way.Active || !n.Body.Alive) { if (n.Trail != null) EndWalk(n, now); continue; }
+            var at = n.Body.Pos; var s = new Step { X = at.X, Y = at.Y, Z = at.Z, T = now, Marks = (n.Body.OnGround ? "g" : "") + (n.Body.FeetInLiquid ? "w" : "") + (n.Body.Controls.IsClimbing ? "c" : "") };
+            if (n.Trail == null) { n.Trail = new() { s }; n.Walked = n.Still = n.Waiting = n.Run = 0; n.Began = n.Last = now; continue; }
+            double d = V(n.Trail[^1]).DistanceTo(V(s)), secs = (now - n.Last) / 1000.0; n.Last = now;
+            if (d > 8) { n.Trail = null; continue; } // moved by something else
+            if (d >= .15) { n.Walked += d; n.Trail.Add(s); n.Run = 0; }
+            else if (n.Way.Nav.Planning && n.Way.Nav.Route == null) n.Waiting += secs;
+            else { n.Still += secs; n.Run = Math.Max(n.Run, 0) + secs; }
+            if (now - n.Began > 60000) EndWalk(n, now);
+        }
+    }
+
+    void EndWalk(Npc_ n, long now)
+    {
+        var t = n.Trail; n.Trail = null; string problem = n.Way.Active ? "" : n.Way.LastProblem ?? ""; if (n.Walked < 2 && n.Still < 2 && problem == "") return;
+        double straight = V(t[0]).DistanceTo(V(t[^1]));
+        Write(new { npc = n.Body.Code.Path, walked = Math.Round(n.Walked, 1), straight = Math.Round(straight, 1), seconds = Math.Round((now - n.Began) / 1000.0, 1), still = Math.Round(n.Still, 1), waiting = Math.Round(n.Waiting, 1), problem });
+        // The ground where one stood for long or gave up, once a day for every place.
+        if (n.Run < 3 && n.Still < 5 && problem == "") return;
+        var end = t[^1]; if (!seen.Add($"{(int)end.X / 3},{(int)end.Y / 3},{(int)end.Z / 3}")) return;
+        var part = t.Skip(Math.Max(0, t.Count - 10)).ToList(); var goal = n.Way.CurrentTarget;
+        Write(new { npcplace = n.Body.Code.Path, problem, still = Math.Round(n.Still, 1), goal = goal == null ? "" : FormattableString.Invariant($"{goal.X:0.0},{goal.Y:0.0},{goal.Z:0.0}"), trail = part.Select(P), blocks = Blocks(part) });
     }
 
     void Forget(IServerPlayer p) { if (p != null && walkers.TryGetValue(p.PlayerUID, out var w)) { w.Trail.Clear(); w.Way = 0; } }
     void Leave(IServerPlayer p) { if (p?.PlayerUID != null) walkers.Remove(p.PlayerUID); }
     void Stop()
     {
-        if (listener != 0) api.Event.UnregisterGameTickListener(listener); listener = 0; walkers.Clear();
+        if (listener != 0) api.Event.UnregisterGameTickListener(listener); listener = 0; walkers.Clear(); StopNpcs();
         if (file != null) { Write(new { end = true, stretches, differ }); file.Dispose(); file = null; }
     }
-    void Write(object o) { if (file == null || written > 60_000_000) return; string s = JsonConvert.SerializeObject(o); written += s.Length; file.WriteLine(s); }
+    void Write(object o) { if (file == null || written > cfg.MegabytesPerDay * 1_000_000L) return; string s = JsonConvert.SerializeObject(o); written += s.Length; file.WriteLine(s); }
     public override void Dispose() => Stop();
 
     void Tick()
     {
         if (DateTime.Now >= stop) { api.Logger.Notification("[recorder] done: {0} stretches, {1} differ", stretches, differ); Stop(); return; }
+        if (DateTime.Today != day) Open();
         foreach (var pl in api.World.AllOnlinePlayers)
         {
             if (pl is not IServerPlayer { ConnectionState: EnumClientState.Playing, Entity: { } e } p || (!cfg.Companions && p.PlayerUID.Contains("companionUid", StringComparison.OrdinalIgnoreCase))) continue;
